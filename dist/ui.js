@@ -230415,6 +230415,49 @@ ${config22.themeCSS}`;
     justify-content: flex-end;
     gap: 8px;
   }
+
+  /* Insert Group - \uD488\uC9C8 \uC120\uD0DD + \uBC84\uD2BC */
+  .insert-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .quality-select {
+    padding: 8px 12px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 12px;
+    background: #fff;
+    cursor: pointer;
+    min-width: 140px;
+  }
+
+  .quality-select:focus {
+    outline: none;
+    border-color: #18a0fb;
+  }
+
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  /* \uCC3D \uD06C\uAE30 \uC870\uC808 \uD578\uB4E4 */
+  .resize-handle {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    background: linear-gradient(135deg, transparent 50%, #ccc 50%, #ccc 60%, transparent 60%, transparent 70%, #ccc 70%, #ccc 80%, transparent 80%);
+    z-index: 1000;
+  }
+
+  .resize-handle:hover {
+    background: linear-gradient(135deg, transparent 50%, #18a0fb 50%, #18a0fb 60%, transparent 60%, transparent 70%, #18a0fb 70%, #18a0fb 80%, transparent 80%);
+  }
 `;
     }
   });
@@ -230484,14 +230527,22 @@ ${config22.themeCSS}`;
           htmlLabels: true
         }
       });
+      var qualitySettings = {
+        low: { scale: 1, quality: 0.7, label: "Low (\uC791\uC740 \uC6A9\uB7C9)" },
+        medium: { scale: 2, quality: 0.85, label: "Medium (\uAD8C\uC7A5)" },
+        high: { scale: 3, quality: 1, label: "High (\uD070 \uC6A9\uB7C9)" }
+      };
       var App = () => {
         const [code, setCode] = (0, import_react.useState)(defaultCode);
         const [currentTab, setCurrentTab] = (0, import_react.useState)("editor");
         const [archives, setArchives] = (0, import_react.useState)([]);
         const [showSaveModal, setShowSaveModal] = (0, import_react.useState)(false);
         const [error3, setError] = (0, import_react.useState)(null);
+        const [imageQuality, setImageQuality] = (0, import_react.useState)("medium");
+        const [isInserting, setIsInserting] = (0, import_react.useState)(false);
         const previewRef = (0, import_react.useRef)(null);
         const renderIdRef = (0, import_react.useRef)(0);
+        const resizeRef = (0, import_react.useRef)(null);
         (0, import_react.useEffect)(() => {
           parent.postMessage({ pluginMessage: { type: "load-archives" } }, "*");
         }, []);
@@ -230503,9 +230554,57 @@ ${config22.themeCSS}`;
             if (msg.type === "archives-loaded" || msg.type === "archives-saved") {
               setArchives(msg.data || []);
             }
+            if (msg.type === "image-too-large") {
+              setIsInserting(false);
+              if (imageQuality === "high") {
+                setImageQuality("medium");
+              } else if (imageQuality === "medium") {
+                setImageQuality("low");
+              }
+            }
           };
           window.addEventListener("message", handleMessage);
           return () => window.removeEventListener("message", handleMessage);
+        }, [imageQuality]);
+        (0, import_react.useEffect)(() => {
+          const resizeHandle = resizeRef.current;
+          if (!resizeHandle)
+            return;
+          let isResizing = false;
+          let startX2 = 0;
+          let startY2 = 0;
+          let startWidth = 0;
+          let startHeight = 0;
+          const onMouseDown = (e) => {
+            isResizing = true;
+            startX2 = e.clientX;
+            startY2 = e.clientY;
+            startWidth = window.innerWidth;
+            startHeight = window.innerHeight;
+            document.body.style.cursor = "nwse-resize";
+            e.preventDefault();
+          };
+          const onMouseMove = (e) => {
+            if (!isResizing)
+              return;
+            const newWidth = startWidth + (e.clientX - startX2);
+            const newHeight = startHeight + (e.clientY - startY2);
+            parent.postMessage({
+              pluginMessage: { type: "resize", data: { width: newWidth, height: newHeight } }
+            }, "*");
+          };
+          const onMouseUp = () => {
+            isResizing = false;
+            document.body.style.cursor = "";
+          };
+          resizeHandle.addEventListener("mousedown", onMouseDown);
+          window.addEventListener("mousemove", onMouseMove);
+          window.addEventListener("mouseup", onMouseUp);
+          return () => {
+            resizeHandle.removeEventListener("mousedown", onMouseDown);
+            window.removeEventListener("mousemove", onMouseMove);
+            window.removeEventListener("mouseup", onMouseUp);
+          };
         }, []);
         (0, import_react.useEffect)(() => {
           const render6 = () => __async(exports2, null, function* () {
@@ -230530,11 +230629,12 @@ ${config22.themeCSS}`;
           return () => clearTimeout(timeout2);
         }, [code]);
         const handleInsertPng = () => __async(exports2, null, function* () {
-          if (!previewRef.current)
+          if (!previewRef.current || isInserting)
             return;
           const svgEl = previewRef.current.querySelector("svg");
           if (!svgEl)
             return;
+          setIsInserting(true);
           try {
             const bbox = svgEl.getBBox();
             const padding3 = 60;
@@ -230555,13 +230655,15 @@ ${config22.themeCSS}`;
               }
             }
             const svgString = new XMLSerializer().serializeToString(clonedSvg);
-            const scale2 = 3;
+            const { scale: scale2, quality } = qualitySettings[imageQuality];
             const canvas = document.createElement("canvas");
             canvas.width = Math.ceil(contentWidth * scale2);
             canvas.height = Math.ceil(contentHeight * scale2);
             const ctx = canvas.getContext("2d");
-            if (!ctx)
+            if (!ctx) {
+              setIsInserting(false);
               return;
+            }
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             const svgBase64 = btoa(unescape(encodeURIComponent(svgString)));
@@ -230570,22 +230672,47 @@ ${config22.themeCSS}`;
             img.onload = () => {
               ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
               canvas.toBlob((blob) => {
-                if (!blob)
+                if (!blob) {
+                  setIsInserting(false);
                   return;
+                }
                 blob.arrayBuffer().then((buffer) => {
+                  const imageData = new Uint8Array(buffer);
+                  if (imageData.length > 4 * 1024 * 1024) {
+                    parent.postMessage({
+                      pluginMessage: {
+                        type: "notify",
+                        data: {
+                          message: `Image too large (${(imageData.length / 1024 / 1024).toFixed(1)}MB). Try lower quality.`,
+                          options: { error: true }
+                        }
+                      }
+                    }, "*");
+                    setIsInserting(false);
+                    if (imageQuality === "high")
+                      setImageQuality("medium");
+                    else if (imageQuality === "medium")
+                      setImageQuality("low");
+                    return;
+                  }
                   parent.postMessage({
                     pluginMessage: {
                       type: "insert-image",
-                      data: { imageData: new Uint8Array(buffer), title: "Mermaid Diagram" }
+                      data: { imageData, title: "Mermaid Diagram", scale: scale2 }
                     }
                   }, "*");
+                  setIsInserting(false);
                 });
-              }, "image/png", 1);
+              }, "image/png", quality);
             };
-            img.onerror = () => console.error("Image load failed");
+            img.onerror = () => {
+              console.error("Image load failed");
+              setIsInserting(false);
+            };
             img.src = dataUrl;
           } catch (err) {
             console.error("PNG error:", err);
+            setIsInserting(false);
           }
         });
         const handleSave = (title2, memo) => {
@@ -230653,7 +230780,26 @@ ${config22.themeCSS}`;
             placeholder: "Enter Mermaid code...",
             spellCheck: false
           }
-        )), /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-panel" }, /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-header" }, /* @__PURE__ */ import_react.default.createElement("span", { className: "preview-status" }, error3 ? "\u274C Error" : "\u2713 Preview")), /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-wrapper" }, error3 ? /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-error" }, error3) : /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-content", ref: previewRef })))), /* @__PURE__ */ import_react.default.createElement("div", { className: "action-bar" }, /* @__PURE__ */ import_react.default.createElement("button", { className: "btn btn-secondary", onClick: () => setShowSaveModal(true) }, "\u{1F4BE} Save"), /* @__PURE__ */ import_react.default.createElement("button", { className: "btn btn-primary", onClick: handleInsertPng }, "\u{1F4E5} Insert to Figma"))) : /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-panel" }, /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-header" }, /* @__PURE__ */ import_react.default.createElement("span", { className: "archives-title" }, "Saved Diagrams")), archives.length === 0 ? /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-empty" }, /* @__PURE__ */ import_react.default.createElement("p", null, "No saved diagrams")) : /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-list" }, archives.map((archive) => /* @__PURE__ */ import_react.default.createElement("div", { key: archive.id, className: "archive-card", onClick: () => handleLoadArchive(archive) }, /* @__PURE__ */ import_react.default.createElement("div", { className: "archive-card-header" }, /* @__PURE__ */ import_react.default.createElement("span", { className: "archive-title" }, archive.title), /* @__PURE__ */ import_react.default.createElement("span", { className: "archive-date" }, formatDate(archive.createdAt))), archive.memo && /* @__PURE__ */ import_react.default.createElement("p", { className: "archive-memo" }, archive.memo), /* @__PURE__ */ import_react.default.createElement("div", { className: "archive-code" }, archive.code.split("\n")[0], "..."), /* @__PURE__ */ import_react.default.createElement("div", { className: "archive-actions" }, /* @__PURE__ */ import_react.default.createElement(
+        )), /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-panel" }, /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-header" }, /* @__PURE__ */ import_react.default.createElement("span", { className: "preview-status" }, error3 ? "\u274C Error" : "\u2713 Preview")), /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-wrapper" }, error3 ? /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-error" }, error3) : /* @__PURE__ */ import_react.default.createElement("div", { className: "preview-content", ref: previewRef })))), /* @__PURE__ */ import_react.default.createElement("div", { className: "action-bar" }, /* @__PURE__ */ import_react.default.createElement("button", { className: "btn btn-secondary", onClick: () => setShowSaveModal(true) }, "\u{1F4BE} Save"), /* @__PURE__ */ import_react.default.createElement("div", { className: "insert-group" }, /* @__PURE__ */ import_react.default.createElement(
+          "select",
+          {
+            className: "quality-select",
+            value: imageQuality,
+            onChange: (e) => setImageQuality(e.target.value),
+            title: "Image Quality"
+          },
+          /* @__PURE__ */ import_react.default.createElement("option", { value: "low" }, qualitySettings.low.label),
+          /* @__PURE__ */ import_react.default.createElement("option", { value: "medium" }, qualitySettings.medium.label),
+          /* @__PURE__ */ import_react.default.createElement("option", { value: "high" }, qualitySettings.high.label)
+        ), /* @__PURE__ */ import_react.default.createElement(
+          "button",
+          {
+            className: "btn btn-primary",
+            onClick: handleInsertPng,
+            disabled: isInserting
+          },
+          isInserting ? "\u23F3 Inserting..." : "\u{1F4E5} Insert to Figma"
+        )))) : /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-panel" }, /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-header" }, /* @__PURE__ */ import_react.default.createElement("span", { className: "archives-title" }, "Saved Diagrams")), archives.length === 0 ? /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-empty" }, /* @__PURE__ */ import_react.default.createElement("p", null, "No saved diagrams")) : /* @__PURE__ */ import_react.default.createElement("div", { className: "archives-list" }, archives.map((archive) => /* @__PURE__ */ import_react.default.createElement("div", { key: archive.id, className: "archive-card", onClick: () => handleLoadArchive(archive) }, /* @__PURE__ */ import_react.default.createElement("div", { className: "archive-card-header" }, /* @__PURE__ */ import_react.default.createElement("span", { className: "archive-title" }, archive.title), /* @__PURE__ */ import_react.default.createElement("span", { className: "archive-date" }, formatDate(archive.createdAt))), archive.memo && /* @__PURE__ */ import_react.default.createElement("p", { className: "archive-memo" }, archive.memo), /* @__PURE__ */ import_react.default.createElement("div", { className: "archive-code" }, archive.code.split("\n")[0], "..."), /* @__PURE__ */ import_react.default.createElement("div", { className: "archive-actions" }, /* @__PURE__ */ import_react.default.createElement(
           "button",
           {
             className: "btn btn-secondary archive-btn",
@@ -230673,7 +230819,7 @@ ${config22.themeCSS}`;
             }
           },
           "Delete"
-        )))))), showSaveModal && /* @__PURE__ */ import_react.default.createElement(SaveModal, { onClose: () => setShowSaveModal(false), onSave: handleSave }));
+        )))))), showSaveModal && /* @__PURE__ */ import_react.default.createElement(SaveModal, { onClose: () => setShowSaveModal(false), onSave: handleSave }), /* @__PURE__ */ import_react.default.createElement("div", { className: "resize-handle", ref: resizeRef, title: "Drag to resize" }));
       };
       var SaveModal = ({ onClose, onSave }) => {
         const [title2, setTitle2] = (0, import_react.useState)(`Diagram ${(/* @__PURE__ */ new Date()).toLocaleDateString("ko-KR")}`);

@@ -378,4 +378,47 @@ export const styles = `
     justify-content: flex-end;
     gap: 8px;
   }
+
+  /* Insert Group - 품질 선택 + 버튼 */
+  .insert-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .quality-select {
+    padding: 8px 12px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 12px;
+    background: #fff;
+    cursor: pointer;
+    min-width: 140px;
+  }
+
+  .quality-select:focus {
+    outline: none;
+    border-color: #18a0fb;
+  }
+
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  /* 창 크기 조절 핸들 */
+  .resize-handle {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    background: linear-gradient(135deg, transparent 50%, #ccc 50%, #ccc 60%, transparent 60%, transparent 70%, #ccc 70%, #ccc 80%, transparent 80%);
+    z-index: 1000;
+  }
+
+  .resize-handle:hover {
+    background: linear-gradient(135deg, transparent 50%, #18a0fb 50%, #18a0fb 60%, transparent 60%, transparent 70%, #18a0fb 70%, #18a0fb 80%, transparent 80%);
+  }
 `;

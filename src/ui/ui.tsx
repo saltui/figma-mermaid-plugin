@@ -66,14 +66,25 @@ mermaid.initialize({
   }
 });
 
+// 이미지 품질 옵션
+type QualityOption = 'low' | 'medium' | 'high';
+const qualitySettings: Record<QualityOption, { scale: number; quality: number; label: string }> = {
+  low: { scale: 1, quality: 0.7, label: 'Low (작은 용량)' },
+  medium: { scale: 2, quality: 0.85, label: 'Medium (권장)' },
+  high: { scale: 3, quality: 1.0, label: 'High (큰 용량)' }
+};
+
 const App: React.FC = () => {
   const [code, setCode] = useState(defaultCode);
   const [currentTab, setCurrentTab] = useState<Tab>('editor');
   const [archives, setArchives] = useState<Archive[]>([]);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [imageQuality, setImageQuality] = useState<QualityOption>('medium');
+  const [isInserting, setIsInserting] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const renderIdRef = useRef(0);
+  const resizeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     parent.postMessage({ pluginMessage: { type: 'load-archives' } }, '*');
@@ -86,9 +97,64 @@ const App: React.FC = () => {
       if (msg.type === 'archives-loaded' || msg.type === 'archives-saved') {
         setArchives(msg.data || []);
       }
+      // 이미지 용량 초과 시 자동으로 품질 낮춤
+      if (msg.type === 'image-too-large') {
+        setIsInserting(false);
+        if (imageQuality === 'high') {
+          setImageQuality('medium');
+        } else if (imageQuality === 'medium') {
+          setImageQuality('low');
+        }
+      }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
+  }, [imageQuality]);
+
+  // 창 크기 조절 기능
+  useEffect(() => {
+    const resizeHandle = resizeRef.current;
+    if (!resizeHandle) return;
+
+    let isResizing = false;
+    let startX = 0;
+    let startY = 0;
+    let startWidth = 0;
+    let startHeight = 0;
+
+    const onMouseDown = (e: MouseEvent) => {
+      isResizing = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      startWidth = window.innerWidth;
+      startHeight = window.innerHeight;
+      document.body.style.cursor = 'nwse-resize';
+      e.preventDefault();
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isResizing) return;
+      const newWidth = startWidth + (e.clientX - startX);
+      const newHeight = startHeight + (e.clientY - startY);
+      parent.postMessage({
+        pluginMessage: { type: 'resize', data: { width: newWidth, height: newHeight } }
+      }, '*');
+    };
+
+    const onMouseUp = () => {
+      isResizing = false;
+      document.body.style.cursor = '';
+    };
+
+    resizeHandle.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+
+    return () => {
+      resizeHandle.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
   }, []);
 
   // Mermaid 렌더링
@@ -117,12 +183,14 @@ const App: React.FC = () => {
     return () => clearTimeout(timeout);
   }, [code]);
 
-  // 캡처 방식으로 PNG 생성
+  // 캡처 방식으로 PNG 생성 - 품질 설정 지원
   const handleInsertPng = async () => {
-    if (!previewRef.current) return;
+    if (!previewRef.current || isInserting) return;
 
     const svgEl = previewRef.current.querySelector('svg');
     if (!svgEl) return;
+
+    setIsInserting(true);
 
     try {
       // getBBox로 실제 콘텐츠 영역 계산
@@ -155,14 +223,17 @@ const App: React.FC = () => {
 
       const svgString = new XMLSerializer().serializeToString(clonedSvg);
 
-      // 고해상도 캔버스
-      const scale = 3;
+      // 품질 설정에 따른 스케일 및 품질 적용
+      const { scale, quality } = qualitySettings[imageQuality];
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(contentWidth * scale);
       canvas.height = Math.ceil(contentHeight * scale);
 
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      if (!ctx) {
+        setIsInserting(false);
+        return;
+      }
 
       // 흰색 배경
       ctx.fillStyle = '#ffffff';
@@ -177,22 +248,50 @@ const App: React.FC = () => {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
         canvas.toBlob((blob) => {
-          if (!blob) return;
+          if (!blob) {
+            setIsInserting(false);
+            return;
+          }
           blob.arrayBuffer().then((buffer) => {
+            const imageData = new Uint8Array(buffer);
+
+            // 용량 체크 (4MB 제한)
+            if (imageData.length > 4 * 1024 * 1024) {
+              parent.postMessage({
+                pluginMessage: {
+                  type: 'notify',
+                  data: {
+                    message: `Image too large (${(imageData.length / 1024 / 1024).toFixed(1)}MB). Try lower quality.`,
+                    options: { error: true }
+                  }
+                }
+              }, '*');
+              setIsInserting(false);
+              // 품질 자동 낮춤
+              if (imageQuality === 'high') setImageQuality('medium');
+              else if (imageQuality === 'medium') setImageQuality('low');
+              return;
+            }
+
             parent.postMessage({
               pluginMessage: {
                 type: 'insert-image',
-                data: { imageData: new Uint8Array(buffer), title: 'Mermaid Diagram' }
+                data: { imageData, title: 'Mermaid Diagram', scale }
               }
             }, '*');
+            setIsInserting(false);
           });
-        }, 'image/png', 1.0);
+        }, 'image/png', quality);
       };
 
-      img.onerror = () => console.error('Image load failed');
+      img.onerror = () => {
+        console.error('Image load failed');
+        setIsInserting(false);
+      };
       img.src = dataUrl;
     } catch (err) {
       console.error('PNG error:', err);
+      setIsInserting(false);
     }
   };
 
@@ -305,9 +404,25 @@ const App: React.FC = () => {
             <button className="btn btn-secondary" onClick={() => setShowSaveModal(true)}>
               💾 Save
             </button>
-            <button className="btn btn-primary" onClick={handleInsertPng}>
-              📥 Insert to Figma
-            </button>
+            <div className="insert-group">
+              <select
+                className="quality-select"
+                value={imageQuality}
+                onChange={(e) => setImageQuality(e.target.value as QualityOption)}
+                title="Image Quality"
+              >
+                <option value="low">{qualitySettings.low.label}</option>
+                <option value="medium">{qualitySettings.medium.label}</option>
+                <option value="high">{qualitySettings.high.label}</option>
+              </select>
+              <button
+                className="btn btn-primary"
+                onClick={handleInsertPng}
+                disabled={isInserting}
+              >
+                {isInserting ? '⏳ Inserting...' : '📥 Insert to Figma'}
+              </button>
+            </div>
           </div>
         </>
       ) : (
@@ -353,6 +468,9 @@ const App: React.FC = () => {
       {showSaveModal && (
         <SaveModal onClose={() => setShowSaveModal(false)} onSave={handleSave} />
       )}
+
+      {/* 창 크기 조절 핸들 */}
+      <div className="resize-handle" ref={resizeRef} title="Drag to resize" />
     </div>
   );
 };
